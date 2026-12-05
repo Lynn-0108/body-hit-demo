@@ -211,6 +211,11 @@ void UInjuryComponent::HandlePointDamage(AActor*, float Damage, AController*, FV
 EInjuryBodyPart UInjuryComponent::ResolveBodyPart(FName BoneName) const
 {
     if (const auto* Override=BoneOverrides.Find(BoneName)) return *Override;
+    return ResolveBodyPartByBoneName(BoneName);
+}
+EInjuryRegion UInjuryComponent::ResolveRegionByBoneName(FName BoneName) { return ToRegion(ResolveBodyPartByBoneName(BoneName)); }
+EInjuryBodyPart UInjuryComponent::ResolveBodyPartByBoneName(FName BoneName)
+{
     const FString N=BoneName.ToString().ToLower();
     const bool L=N.EndsWith(TEXT("_l")), R=N.EndsWith(TEXT("_r"));
     if (N==TEXT("head") || N.StartsWith(TEXT("neck"))) return EInjuryBodyPart::Head;
@@ -332,7 +337,7 @@ void UInjuryComponent::TriggerBlindness(EInjuryHeadState Type)
     if (Index==INDEX_NONE || IsDead() || !GetWorld()) return;
     const float ConfigDuration=Index==0 ? FlashDurationSeconds : StunDurationSeconds;
     if (!FMath::IsFinite(ConfigDuration) || ConfigDuration<=0 || !FMath::IsFinite(BlindInitialOpacity)) return;
-    // 同类型再次触发只覆盖自己这条通道，另一条通道继续独立衰减。
+    // 同类型再次触发：重开这条通道的计时并重新广播，视觉上覆盖前一次（另一条通道独立衰减）。
     FInjuryBlindChannel& Channel=BlindChannels[Index];
     Channel.Duration=ConfigDuration; Channel.InitialOpacity=FMath::Clamp(BlindInitialOpacity,0.f,1.f);
     Channel.EaseExponent=FMath::IsFinite(BlindEaseOutExponent) ? FMath::Max(1.f,BlindEaseOutExponent) : 2.f;
@@ -357,7 +362,11 @@ float UInjuryComponent::BlindChannelOpacity(const FInjuryBlindChannel& Channel) 
     if (!Channel.bActive || Channel.Duration<=0) return 0.f;
     const float Progress=FMath::Clamp(1.f-BlindChannelRemaining(Channel)/Channel.Duration,0.f,1.f);
     if (Progress>=1) return 0.f;
-    const float Weight=Channel.Curve ? Channel.Curve->GetFloatValue(Progress) : FMath::Pow(1.f-Progress,Channel.EaseExponent);
+    // 前 BlindHoldFraction 的时间保持满强度，之后才按曲线衰减，避免一触发就开始变淡。
+    const float Hold=FMath::Clamp(BlindHoldFraction,0.f,0.95f);
+    if (Progress<=Hold) return Channel.InitialOpacity;
+    const float FadeProgress=(Progress-Hold)/(1.f-Hold);
+    const float Weight=Channel.Curve ? Channel.Curve->GetFloatValue(FadeProgress) : FMath::Pow(1.f-FadeProgress,Channel.EaseExponent);
     return Channel.InitialOpacity*(FMath::IsFinite(Weight) ? FMath::Clamp(Weight,0.f,1.f) : 0.f);
 }
 float UInjuryComponent::GetBlindRemainingSeconds() const

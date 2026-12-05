@@ -83,8 +83,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Injury|Tuning", meta=(ClampMin="0", ClampMax="1")) float InjuredSensitivityMultiplier = 0.3f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Injury|Tuning") EInjuryStackingPolicy ArmStackingPolicy = EInjuryStackingPolicy::Unified;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Injury|Tuning") EInjuryStackingPolicy LegStackingPolicy = EInjuryStackingPolicy::Unified;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Injury|Flash", meta=(ClampMin="0.01")) float FlashDurationSeconds = 3;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Injury|Flash", meta=(ClampMin="0.01")) float StunDurationSeconds = 1.5f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Injury|Flash", meta=(ClampMin="0.01")) float FlashDurationSeconds = 3.6f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Injury|Flash", meta=(ClampMin="0.01")) float StunDurationSeconds = 2.2f;
+    // 满强度保持段占总时长的比例：0.4 表示前 40% 时间白屏全白，之后才开始 Ease Out 衰减。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Injury|Flash", meta=(ClampMin="0", ClampMax="0.95")) float BlindHoldFraction = 0.4f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Injury|Flash", meta=(ClampMin="0", ClampMax="1")) float BlindInitialOpacity = 1;
     // 归一化曲线：横轴 0–1 为时间进度，纵轴 1–0 为剩余透明度；空值使用 Ease Out。
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Injury|Flash") TObjectPtr<UCurveFloat> BlindFadeCurve;
@@ -121,6 +123,9 @@ public:
     UFUNCTION(BlueprintPure, Category="Injury|Parts") float GetPartHealthPercent(EInjuryRegion Region) const;
     UFUNCTION(BlueprintPure, Category="Injury|Parts") float GetPartMaxHealth(EInjuryRegion Region) const;
     UFUNCTION(BlueprintPure, Category="Injury|Hit") EInjuryRegion ResolveRegion(FName BoneName) const;
+    // 不依赖组件实例的骨骼名解析，供靶人这类没有 InjuryComponent 的对象复用。
+    UFUNCTION(BlueprintPure, Category="Injury|Hit") static EInjuryBodyPart ResolveBodyPartByBoneName(FName BoneName);
+    UFUNCTION(BlueprintPure, Category="Injury|Hit") static EInjuryRegion ResolveRegionByBoneName(FName BoneName);
 
     UFUNCTION(BlueprintPure, Category="Injury|Hit") EInjuryBodyPart ResolveBodyPart(FName BoneName) const;
     UFUNCTION(BlueprintCallable, Category="Injury|Health") void ApplyHealthDamage(float Amount);
@@ -164,7 +169,9 @@ public:
     UFUNCTION(BlueprintPure, Category="Injury|State") float GetSensitivityMultiplier() const { return IsRegionBroken(EInjuryRegion::Torso) ? InjuredSensitivityMultiplier : 1.f; }
     UFUNCTION(BlueprintPure, Category="Injury|State") float GetReloadDurationMultiplier() const { return State.ReloadDuration(); }
     UFUNCTION(BlueprintPure, Category="Injury|State") float GetReloadSpeedMultiplier() const { return State.ReloadSpeed(); }
-    UFUNCTION(BlueprintPure, Category="Injury|State") float GetMoveSpeedMultiplier() const { return State.MoveSpeed(); }
+    // 致盲（震撼弹）期间由表现层写入的额外移速系数，1 表示无影响；不影响换弹与武器动画
+    UPROPERTY(BlueprintReadWrite, Category="Injury|Flash") float BlindMoveScale = 1.f;
+    UFUNCTION(BlueprintPure, Category="Injury|State") float GetMoveSpeedMultiplier() const { return State.MoveSpeed() * FMath::Clamp(BlindMoveScale, 0.05f, 1.f); }
 
 protected:
     virtual void BeginPlay() override;
